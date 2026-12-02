@@ -1,159 +1,544 @@
-# Turborepo starter
+# Website Tracker
 
-This Turborepo starter is maintained by the Turborepo core team.
+A cross-platform website uptime monitoring application. Monitor multiple websites, track their availability, view uptime and downtime history, and receive notifications when something goes wrong.
 
-## Using this example
+> **Status:** Early development — project structure and initial tooling setup.
 
-Run the following command:
+---
 
-```sh
-npx create-turbo@latest
+## Overview
+
+Website Tracker is designed to help individuals and teams monitor the availability of their websites and services from one place.
+
+The goal is to provide a central dashboard where users can:
+
+- Add and manage multiple websites.
+- Monitor website availability through HTTP checks.
+- Configure custom monitoring intervals for each website.
+- Enable or disable monitoring for individual websites.
+- Organize websites into groups.
+- View the latest uptime and downtime information.
+- Inspect historical monitoring results.
+- Receive notifications when a website becomes unavailable or recovers.
+- Manage notification preferences, including email and desktop/mobile notifications.
+
+The application is intended to support multiple platforms:
+
+- **Web:** Access monitoring information through a browser.
+- **Desktop:** A native desktop application using the same frontend as the web application.
+- **Mobile:** A dedicated mobile application.
+- **Backend:** A centralized API and monitoring infrastructure responsible for managing users, websites, checks, and notifications.
+
+## Architecture
+
+Website Tracker uses a monorepo architecture. Applications and shared packages live in one repository while maintaining clear boundaries between their responsibilities.
+
+### Repository structure
+
+```text
+web-monitor/
+├── apps/
+│   ├── web/                    # React + Vite web application
+│   ├── server/                 # Express backend API
+│   ├── desktop/                # Tauri desktop application
+│   │   └── src-tauri/          # Rust application shell
+│   └── mobile/                 # Flutter mobile application
+│
+├── packages/
+│   ├── ui/                     # Shared UI components
+│   ├── shared/                 # Shared utilities
+│   ├── contracts/              # Shared API schemas and types
+│   └── typescript-config/      # Shared TypeScript configuration
+│
+├── pnpm-workspace.yaml
+├── turbo.json
+├── package.json
+├── biome.json
+└── README.md
 ```
 
-## What's inside?
+### Applications
 
-This Turborepo includes the following packages/apps:
+#### 1. Web — `apps/web`
 
-### Apps and Packages
+The main user-facing application.
 
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `@next/eslint-plugin-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
+**Technologies:**
 
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
+- React
+- TypeScript
+- Vite
+- Tailwind CSS
+- shadcn/ui
+- Base UI
 
-### Utilities
+Responsibilities:
 
-This Turborepo has some additional tools already setup for you:
+- Dashboard and website management.
+- Authentication interfaces.
+- Monitoring history and status visualization.
+- User and notification settings.
+- Communication with the backend API.
 
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
+The web application is also reused by the desktop application, avoiding the need to maintain two separate frontend implementations.
 
-### Build
+#### 2. Server — `apps/server`
 
-To build all apps and packages, run the following command:
+The backend API and central application service.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+**Technologies:**
 
-```sh
-cd my-turborepo
-turbo build
+- Node.js
+- Express
+- TypeScript
+- PostgreSQL
+- Drizzle ORM
+
+Responsibilities:
+
+- Authentication and user management.
+- Website and monitoring configuration.
+- Managing monitoring jobs.
+- Exposing monitoring results through an API.
+- Managing notification preferences.
+- Sending email notifications.
+- Coordinating with the monitoring worker.
+
+The backend is kept independent of the frontend so that web, desktop, and mobile clients can use the same API.
+
+#### 3. Desktop — `apps/desktop`
+
+A native desktop application powered by Tauri and Rust.
+
+**Technologies:**
+
+- Tauri
+- Rust
+- React (shared from `apps/web`)
+
+The desktop application uses the existing web frontend rather than maintaining a separate UI.
+
+Tauri provides the native application shell and access to desktop capabilities, such as native notifications.
+
+#### 4. Mobile — `apps/mobile`
+
+The dedicated mobile application.
+
+**Technologies:**
+
+- Flutter
+- Dart
+
+The mobile application will communicate with the same backend API as the web and desktop applications.
+
+It will provide mobile-friendly monitoring dashboards and push notifications.
+
+Flutter has its own tooling and dependency management, so it is maintained separately from the pnpm TypeScript workspace.
+
+### Shared packages
+
+#### `packages/ui`
+
+Shared React UI components.
+
+This package contains reusable components generated and maintained using shadcn/ui and Base UI.
+
+Both the web and desktop applications can consume these components.
+
+#### `packages/shared`
+
+Common TypeScript utilities and functionality shared across applications and packages.
+
+#### `packages/contracts`
+
+Shared API contracts, schemas, and types.
+
+The intention is to keep request/response definitions consistent between the frontend and backend.
+
+#### `packages/typescript-config`
+
+Shared TypeScript configuration for the TypeScript projects in the repository.
+
+---
+
+## Monitoring architecture
+
+Monitoring is one of the most important parts of Website Tracker.
+
+The monitoring process should not run inside an API request handler. Instead, the API and monitoring worker should have separate responsibilities.
+
+### How monitoring works
+
+A simplified workflow:
+
+```text
+                  User
+                   |
+                   v
+             Web Application
+                   |
+                   v
+              Express API
+                   |
+          +--------+--------+
+          |                 |
+          v                 v
+       Database         Job Scheduler
+          |                 |
+          |                 v
+          |           Monitoring Queue
+          |                 |
+          |                 v
+          |          Monitoring Worker
+          |                 |
+          |                 v
+          |            HTTP Check
+          |                 |
+          |                 v
+          |          Target Website
+          |                 |
+          |                 v
+          |          Check Result
+          |                 |
+          +<----------------+
+                   |
+                   v
+             Notifications
+                   |
+                   v
+             User / Client
 ```
 
-Without global `turbo`, use your package manager:
+### Example
 
-```sh
-cd my-turborepo
-npx turbo build
-pnpm exec turbo build
-pnpm exec turbo build
+Suppose a user adds two websites:
+
+- `https://example.com`
+- `https://google.com`
+
+The user configures both websites to be checked every 60 seconds.
+
+The expected workflow is:
+
+1. The user adds the websites through the frontend.
+2. The API validates and stores their configurations.
+3. The scheduler determines when each website needs its next check.
+4. A monitoring job is queued.
+5. A worker picks up the job and performs an HTTP request.
+6. The worker records the result, including status code, response time, and check timestamp.
+7. The monitoring status is updated.
+8. If a meaningful status transition occurs, the notification system is triggered.
+9. The frontend retrieves the latest monitoring information through the API.
+
+The worker should operate independently of incoming API requests. This allows monitoring to continue even when nobody has the dashboard open.
+
+### Important design considerations
+
+- Monitoring jobs should not be duplicated unnecessarily.
+- A slow or unavailable website should not block checks for other websites.
+- Failed checks should have sensible timeout limits.
+- Temporary network errors should be handled appropriately.
+- Monitoring results should be persisted.
+- Notification delivery should be separated from the HTTP checking process.
+- The system should be able to scale its workers independently of the API.
+
+The scheduler, queue, and worker implementation will be developed as part of the monitoring infrastructure.
+
+---
+
+## Technology stack
+
+| Area                | Technology          |
+| ------------------- | ------------------- |
+| Monorepo            | pnpm workspaces     |
+| Build orchestration | Turborepo           |
+| Web frontend        | React + Vite        |
+| Language            | TypeScript          |
+| Styling             | Tailwind CSS        |
+| Components          | shadcn/ui + Base UI |
+| Backend             | Express             |
+| Database            | PostgreSQL          |
+| ORM                 | Drizzle ORM         |
+| Desktop             | Tauri + Rust        |
+| Mobile              | Flutter + Dart      |
+| Formatting          | Biome               |
+| Linting             | Oxlint              |
+| Type checking       | TypeScript          |
+
+---
+
+## Getting started
+
+### Prerequisites
+
+Install the following tools before starting development.
+
+| Tool           | Purpose                   |
+| -------------- | ------------------------- |
+| Node.js        | JavaScript runtime        |
+| pnpm           | Package manager           |
+| Git            | Version control           |
+| Rust toolchain | Tauri desktop development |
+| Flutter SDK    | Mobile development        |
+| PostgreSQL     | Application database      |
+
+For desktop development, also install the platform-specific dependencies required by Tauri.
+
+### 1. Clone the repository
+
+```bash
+git clone <repository-url>
+cd web-monitor
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+### 2. Install dependencies
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+Install the dependencies for all pnpm workspace projects:
 
-```sh
-turbo build --filter=docs
+```bash
+pnpm install
 ```
 
-Without global `turbo`:
+Flutter dependencies are managed separately:
 
-```sh
-npx turbo build --filter=docs
-pnpm exec turbo build --filter=docs
-pnpm exec turbo build --filter=docs
+```bash
+cd apps/mobile
+flutter pub get
+cd ../..
 ```
 
-### Develop
+### 3. Environment variables
 
-To develop all apps and packages, run the following command:
+Create the required environment files for the applications.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+For example:
 
-```sh
-cd my-turborepo
-turbo dev
+```text
+apps/
+├── server/
+│   └── .env
+└── web/
+    └── .env
 ```
 
-Without global `turbo`, use your package manager:
+Typical backend configuration will include:
 
-```sh
-cd my-turborepo
-npx turbo dev
-pnpm exec turbo dev
-pnpm exec turbo dev
+```env
+DATABASE_URL=postgresql://user:password@localhost:5432/website_tracker
+PORT=3000
 ```
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+Typical frontend configuration:
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo dev --filter=web
+```env
+VITE_API_URL=http://localhost:3000
 ```
 
-Without global `turbo`:
+These are example variables. Check each application's implementation for the actual required variable names.
 
-```sh
-npx turbo dev --filter=web
-pnpm exec turbo dev --filter=web
-pnpm exec turbo dev --filter=web
+**Important:** Never commit environment files containing secrets. Add them to `.gitignore` and provide an `.env.example` for required configuration.
+
+### 4. Start the web application
+
+From the repository root:
+
+```bash
+pnpm --filter @workspace/web dev
 ```
 
-### Remote Caching
+Vite will display the local development URL, typically:
 
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
+```text
+http://localhost:5173
 ```
 
-Without global `turbo`, use your package manager:
+### 5. Start the backend
 
-```sh
-cd my-turborepo
-npx turbo login
-pnpm exec turbo login
-pnpm exec turbo login
+From the repository root:
+
+```bash
+pnpm --dir apps/server dev
 ```
 
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
+This assumes the server package defines a `dev` script.
 
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
+### 6. Start the desktop application
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+The desktop application uses the web frontend.
 
-```sh
-turbo link
+From the repository root:
+
+```bash
+pnpm --dir apps/desktop tauri dev
 ```
 
-Without global `turbo`:
+This assumes the desktop package has a Tauri development script configured.
 
-```sh
-npx turbo link
-pnpm exec turbo link
-pnpm exec turbo link
+### 7. Start the mobile application
+
+```bash
+cd apps/mobile
+flutter run
 ```
 
-## Useful Links
+Choose an available emulator or connected device.
 
-Learn more about the power of Turborepo:
+---
 
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+## Development commands
+
+The following commands are useful during development.
+
+### Workspace commands
+
+```bash
+# Install dependencies
+pnpm install
+
+# List workspace packages
+pnpm ls -r --depth -1
+
+# Run the web application
+pnpm --filter @workspace/web dev
+
+# Type-check the web application
+pnpm --filter @workspace/web typecheck
+```
+
+### Code quality
+
+If the corresponding root scripts are configured:
+
+```bash
+# Lint
+pnpm lint
+
+# Format
+pnpm format
+
+# Check formatting
+pnpm format:check
+
+# Type-check workspace projects
+pnpm typecheck
+```
+
+### Mobile
+
+```bash
+cd apps/mobile
+
+flutter pub get
+flutter analyze
+flutter test
+```
+
+### Desktop
+
+```bash
+cd apps/desktop
+
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+---
+
+## Project conventions
+
+### Package management
+
+- Use pnpm for JavaScript and TypeScript dependencies.
+- Use workspace dependencies for internal packages.
+- Avoid duplicating shared functionality between applications.
+- Keep application-specific dependencies inside their respective packages.
+
+### Shared code
+
+- Reusable UI components belong in `packages/ui`.
+- Common utilities belong in `packages/shared`.
+- API contracts belong in `packages/contracts`.
+- Avoid importing application-specific code into shared packages.
+
+### TypeScript
+
+- Use TypeScript for the web and backend applications.
+- Share API types through `packages/contracts`.
+- Run type checking before committing changes.
+
+### Code quality
+
+- Use Biome for formatting.
+- Use Oxlint for linting.
+- Use TypeScript for type checking.
+
+### Git commits
+
+Prefer descriptive commit messages.
+
+Examples:
+
+```text
+feat(web): add website dashboard
+feat(server): add website management API
+feat(monitor): implement HTTP monitoring worker
+fix(web): resolve dashboard loading state
+refactor(ui): extract shared button component
+docs: update project README
+```
+
+---
+
+## Development roadmap
+
+The following is the intended development direction, not a claim that all features are already implemented.
+
+- [ ] Establish the monorepo structure.
+- [ ] Configure shared UI components.
+- [ ] Configure shared TypeScript packages.
+- [ ] Set up the Express backend.
+- [ ] Configure PostgreSQL and Drizzle ORM.
+- [ ] Implement email authentication.
+- [ ] Implement website management APIs.
+- [ ] Build the monitoring scheduler and worker.
+- [ ] Implement HTTP monitoring and result persistence.
+- [ ] Build the web dashboard.
+- [ ] Implement uptime and downtime history.
+- [ ] Implement email notifications.
+- [ ] Add desktop notifications.
+- [ ] Develop the Tauri desktop application.
+- [ ] Develop the Flutter mobile application.
+- [ ] Add deployment and Docker configurations.
+- [ ] Improve monitoring reliability and scalability.
+
+---
+
+## Deployment
+
+The long-term goal is to support multiple deployment options:
+
+- Docker and Docker Compose.
+- VPS deployments.
+- Managed application hosting platforms.
+- Separate deployment of the API and monitoring workers.
+
+The monitoring infrastructure should be deployable independently from the frontend and API, allowing worker capacity to scale based on monitoring workload.
+
+---
+
+## Contributing
+
+Contributions and suggestions are welcome.
+
+Before submitting changes:
+
+1. Make sure dependencies are installed.
+2. Run the relevant type checks.
+3. Run linting and formatting checks.
+4. Test the affected application.
+5. Keep changes scoped to the appropriate application or shared package.
+
+---
+
+## License
+
+This project is licensed under the MIT licence

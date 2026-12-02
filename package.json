@@ -2,19 +2,23 @@
   "name": "web-monitor",
   "private": true,
   "scripts": {
-    "build": "turbo run build",
-    "dev": "turbo run dev",
-    "lint": "turbo run lint",
-    "format": "prettier --write \"**/*.{ts,tsx,md}\"",
-    "check-types": "turbo run check-types"
+    "dev": "turbo run dev --filter=@workspace/web --filter=@workspace/server",
+    "dev:web": "pnpm --filter @workspace/web dev",
+    "dev:server": "pnpm --filter @workspace/server dev",
+    "dev:desktop": "pnpm --filter @workspace/desktop dev",
+    "build": "turbo run build --filter=!@workspace/desktop",
+    "build:desktop": "pnpm --filter @workspace/desktop build",
+    "lint": "oxlint apps/web apps/server packages",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
+    "typecheck": "turbo run typecheck",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck"
   },
   "devDependencies": {
-    "prettier": "3.9.6",
-    "turbo": "^2.11.13",
-    "typescript": "7.0.2"
+    "@biomejs/biome": "^2.3.0",
+    "oxlint": "^1.0.0",
+    "turbo": "latest",
+    "typescript": "latest"
   },
-  "packageManager": "pnpm@11.25.0",
-  "engines": {
-    "node": ">=24"
-  }
+  "packageManager": "pnpm@10.0.0"
 }
